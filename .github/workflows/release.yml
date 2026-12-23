@@ -1,0 +1,57 @@
+name: Build and Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install PyInstaller
+        run: python -m pip install --upgrade pip pyinstaller
+
+      - name: Build exe
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name OpenCore-EFI-Auto `
+            --hidden-import tkinter --hidden-import tkinter.ttk --hidden-import tkinter.filedialog `
+            --hidden-import tkinter.messagebox --hidden-import tkinter.scrolledtext `
+            --distpath dist --workpath build --specpath . src/oc_efi_auto.py
+          $ver = "${{ github.ref_name }}".TrimStart("v")
+          if (-not $ver) { $ver = "dev" }
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          Copy-Item dist/OpenCore-EFI-Auto.exe "release/OpenCore-EFI-Auto-v$ver.exe"
+          $hash = (Get-FileHash "release/OpenCore-EFI-Auto-v$ver.exe" -Algorithm SHA256).Hash
+          "$hash  OpenCore-EFI-Auto-v$ver.exe" | Out-File -Encoding ascii "release/SHA256SUMS.txt"
+          Get-Content "release/SHA256SUMS.txt"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenCore-EFI-Auto-windows-x64
+          path: release/*
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: OpenCore EFI 全自动生成工具 ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            release/OpenCore-EFI-Auto-*.exe
+            release/SHA256SUMS.txt
